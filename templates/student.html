@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campus Shuttle · Report an issue</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root { --ink:#3a4a3c; --cream:rgba(255,250,240,.95); --teal:#2b8a82; --accent:#ff7a59; --shadow:0 6px 18px rgba(60,80,50,.22); }
+  * { box-sizing:border-box; }
+  html,body { height:100%; margin:0; }
+  body { background:#cfe4b5; font-family:'Fredoka',system-ui,sans-serif; color:var(--ink); overflow:hidden; }
+  #map { position:fixed; inset:0; width:100%; height:100%; }
+
+  /* site chrome floats on the map, same cream + soft shadow everywhere */
+  .rail { position:fixed; left:14px; top:50%; transform:translateY(-50%); z-index:5; display:flex; flex-direction:column; gap:12px; }
+  .rail a { width:62px; padding:10px 0 8px; border-radius:20px; background:var(--cream); box-shadow:var(--shadow);
+    text-align:center; text-decoration:none; color:var(--ink); font-size:11px; font-weight:500; }
+  .rail a span { display:block; font-size:24px; line-height:1.1; }
+  .rail a:hover { transform:translateY(-2px); }
+  .bar { display : none; position:fixed; bottom:20px; left:50%; transform:translateX(-50%); z-index:5; background:var(--cream);
+    border-radius:999px; padding:12px 28px; box-shadow:var(--shadow); font-weight:600; font-size:clamp(14px,2vw,18px); white-space:nowrap; }
+
+  .pin { cursor:pointer; }
+  .pin .bubble { transition:transform .15s; transform-box:fill-box; transform-origin:center bottom; }
+  .pin:hover .bubble, .pin:focus .bubble { transform:translateY(-4px) scale(1.06); }
+  .pin text.label { font-family:'Fredoka'; font-weight:600; font-size:13px; fill:var(--ink); }
+  .pin:focus-visible { outline:none; }
+  .pin:focus-visible .bubble { filter:drop-shadow(0 0 4px var(--accent)); }
+  .pin.target .bubble { animation:hop .5s ease-in-out infinite alternate; }
+  @keyframes hop { to { transform:translateY(-8px); } }
+  #shuttle { pointer-events:none; filter:drop-shadow(0 3px 2px rgba(0,0,0,.25)); }
+
+  .overlay { position:fixed; inset:0; z-index:10; background:rgba(207,228,181,.55); backdrop-filter:blur(4px); display:none; align-items:center; justify-content:center; padding:16px; }
+  .overlay.open { display:flex; }
+  .sheet { background:var(--cream); border-radius:28px; box-shadow:0 12px 34px rgba(60,80,50,.3); width:min(480px,100%); max-height:92vh; overflow:auto; padding:24px; animation:pop .25s ease-out; }
+  @keyframes pop { from { transform:translateY(16px) scale(.96); opacity:0; } }
+  .sheet h2 { margin:0 0 4px; font-size:24px; }
+  .sheet p.sub { margin:0 0 12px; opacity:.7; }
+  label { display:block; font-weight:500; margin:10px 0 4px; }
+  input[type=text], textarea { width:100%; font:inherit; padding:10px 14px; border:2px solid #e4d9c3; border-radius:14px; background:#fff; color:var(--ink); }
+  input:focus, textarea:focus { outline:3px solid #a8d8d2; border-color:var(--teal); }
+  textarea { min-height:90px; resize:vertical; }
+  input[type=file] { font:inherit; width:100%; }
+  .row { display:flex; gap:10px; margin-top:18px; }
+  button { font:inherit; font-weight:600; padding:12px 20px; border:0; border-radius:16px; cursor:pointer; }
+  .go { background:var(--teal); color:#fff; flex:1; box-shadow:0 4px 0 #1f6a64; }
+  .cancel { background:#efe6d2; color:var(--ink); }
+  .toast { position:fixed; top:20px; left:50%; transform:translateX(-50%); z-index:20; background:var(--teal); color:#fff; padding:12px 22px; border-radius:999px; font-weight:500; display:none; box-shadow:var(--shadow); }
+  @media (prefers-reduced-motion:reduce) { .pin.target .bubble, .sheet { animation:none; } }
+</style>
+</head>
+<body>
+
+<!-- The map is drawn right in the page (not an image) and bleeds past every edge -->
+<svg id="map" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Campus map with complaint categories">
+  <defs>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.5"/></filter>
+    <g id="roads" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M330 -300V900"/><path d="M130 400H880"/><path d="M130 150H700"/><path d="M520 150V400"/>
+      <path d="M700 150V540"/><path d="M130 150V540"/><path d="M130 540H880"/><path d="M880 400V540"/><path d="M880 400H1100"/>
+    </g>
+  </defs>
+  <rect x="-3000" y="-3000" width="7000" height="7000" fill="#cfe4b5"/>
+  <g fill="#bcd8a2"><ellipse cx="250" cy="330" rx="150" ry="70"/><ellipse cx="620" cy="60" rx="120" ry="45"/><ellipse cx="560" cy="330" rx="130" ry="50"/><ellipse cx="400" cy="560" rx="200" ry="40"/></g>
+  <rect x="-3000" y="-3000" width="3112" height="7000" fill="#a8cb97"/>
+  <g fill="#92ba84"><circle cx="20" cy="60" r="24"/><circle cx="75" cy="25" r="20"/><circle cx="40" cy="135" r="26"/><circle cx="85" cy="330" r="24"/><circle cx="20" cy="400" r="26"/><circle cx="70" cy="470" r="22"/><circle cx="30" cy="550" r="26"/><circle cx="-60" cy="200" r="30"/><circle cx="-80" cy="440" r="30"/></g>
+  <rect x="740" y="190" width="120" height="80" rx="10" fill="#bcd69a"/><rect x="740" y="190" width="60" height="80" rx="10" fill="#aecb8b"/>
+  <rect x="560" y="430" width="120" height="90" rx="10" fill="#d7cea0"/><rect x="760" y="440" width="90" height="85" rx="10" fill="#b4cf92"/>
+  <rect x="345" y="180" width="160" height="100" rx="18" fill="#e8dcae"/><ellipse cx="425" cy="230" rx="55" ry="32" fill="none" stroke="#f4ecc8" stroke-width="4"/>
+  <ellipse cx="55" cy="250" rx="42" ry="64" fill="#d6ecee"/><ellipse cx="55" cy="250" rx="34" ry="54" fill="#bfe1ea"/>
+  <path d="M480 -300L540 -10Q870 40 1010 440L1075 640L1075 3000L3000 3000L3000 -3000L480 -3000Z" fill="#e9e1c6"/>
+  <path d="M480 -300L540 -10Q870 40 1010 440L1075 640" fill="none" stroke="#c3cfb4" stroke-width="48" stroke-linecap="round"/>
+  <path d="M480 -300L540 -10Q870 40 1010 440L1075 640" fill="none" stroke="#f7f3e8" stroke-width="40" stroke-linecap="round"/>
+  <g fill="#cbe6ef" stroke="#f7f3e8" stroke-width="4"><circle cx="610" cy="198" r="16"/><circle cx="636" cy="217" r="16"/><circle cx="626" cy="247" r="16"/><circle cx="594" cy="247" r="16"/><circle cx="584" cy="217" r="16"/></g>
+  <circle cx="610" cy="225" r="13" fill="#e6b79a" stroke="#f7f3e8" stroke-width="3"/>
+  <use href="#roads" stroke="#b9cbaa" stroke-width="32"/><use href="#roads" stroke="#f7f3e8" stroke-width="25"/><use href="#roads" stroke="#e4dec9" stroke-width="2" stroke-dasharray="9 9"/>
+  <circle cx="130" cy="470" r="42" fill="#b9cbaa"/><circle cx="130" cy="470" r="35" fill="#f7f3e8"/><circle cx="130" cy="470" r="14" fill="#bcd8a2"/>
+  <circle cx="880" cy="400" r="24" fill="#b9cbaa"/><circle cx="880" cy="400" r="18" fill="#f7f3e8"/>
+  <g filter="url(#sh)" fill="#6f8a66" opacity=".25"><rect x="389" y="446" width="40" height="30" rx="7"/><rect x="444" y="446" width="40" height="30" rx="7"/><rect x="499" y="446" width="40" height="30" rx="7"/><rect x="389" y="491" width="40" height="30" rx="7"/><rect x="444" y="491" width="40" height="30" rx="7"/><rect x="499" y="491" width="40" height="30" rx="7"/><rect x="724" y="446" width="40" height="30" rx="7"/><rect x="724" y="496" width="40" height="30" rx="7"/></g>
+  <g fill="#fbf6e9" stroke="#e1d8c0" stroke-width="2"><rect x="385" y="440" width="40" height="30" rx="7"/><rect x="440" y="440" width="40" height="30" rx="7"/><rect x="495" y="440" width="40" height="30" rx="7"/><rect x="385" y="485" width="40" height="30" rx="7"/><rect x="440" y="485" width="40" height="30" rx="7"/><rect x="495" y="485" width="40" height="30" rx="7"/><rect x="720" y="440" width="40" height="30" rx="7"/><rect x="720" y="490" width="40" height="30" rx="7"/></g>
+  <g fill="#9fc58a"><circle cx="262" cy="92" r="13"/><circle cx="272" cy="270" r="13"/><circle cx="662" cy="320" r="14"/><circle cx="562" cy="92" r="13"/><circle cx="822" cy="250" r="12"/><circle cx="382" cy="320" r="13"/><circle cx="642" cy="560" r="13"/><circle cx="215" cy="560" r="12"/><circle cx="182" cy="300" r="13"/></g>
+  <g fill="#b9d9a3"><circle cx="258" cy="88" r="7"/><circle cx="268" cy="266" r="7"/><circle cx="658" cy="316" r="8"/><circle cx="558" cy="88" r="7"/><circle cx="818" cy="246" r="6"/><circle cx="378" cy="316" r="7"/><circle cx="638" cy="556" r="7"/><circle cx="178" cy="296" r="7"/></g>
+
+  <g id="pins"></g>
+
+  <g id="shuttle" transform="translate(880 400)">
+    <g id="shuttleBody" transform="scale(.6)">
+      <rect x="-30" y="-17" width="60" height="30" rx="10" fill="#ffc83d" stroke="#3a4a3c" stroke-width="3"/>
+      <rect x="-22" y="-11" width="14" height="11" rx="3" fill="#dff3fb" stroke="#3a4a3c" stroke-width="2"/>
+      <rect x="-4" y="-11" width="14" height="11" rx="3" fill="#dff3fb" stroke="#3a4a3c" stroke-width="2"/>
+      <rect x="14" y="-11" width="11" height="11" rx="3" fill="#dff3fb" stroke="#3a4a3c" stroke-width="2"/>
+      <circle cx="-16" cy="14" r="6" fill="#3a4a3c"/><circle cx="16" cy="14" r="6" fill="#3a4a3c"/>
+    </g>
+  </g>
+</svg>
+
+<nav class="rail">
+  <a href="{{ url_for('student_home') }}"><span>🗺️</span>Map</a>
+  <a href="{{ url_for('home') }}"><span>🛠️</span>Staff</a>
+</nav>
+<div class="bar" id="bar">🚌 Tap a stop to ride the shuttle</div>
+
+<div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="formTitle">
+  <form class="sheet" method="POST" action="{{ url_for('submit') }}" enctype="multipart/form-data">
+    <h2 id="formTitle">You've arrived!</h2>
+    <p class="sub">Fill in the details and we'll pass it to the right team.</p>
+    <input type="hidden" name="source" value="student">
+    <input type="hidden" name="category" id="category">
+    <label for="title">What's wrong?</label>
+    <input type="text" id="title" name="title" maxlength="100" required placeholder="e.g. Tap leaking in washroom">
+    <label for="location">Exact spot</label>
+    <input type="text" id="location" name="location" maxlength="50" required placeholder="e.g. Block B, 2nd floor">
+    <label for="description">Tell us more</label>
+    <textarea id="description" name="description" required placeholder="What happened, and since when?"></textarea>
+    <label for="image">Add a photo (optional)</label>
+    <input type="file" id="image" name="image" accept="image/png,image/jpeg,image/gif">
+    <div class="row">
+      <button type="button" class="cancel" id="cancel">Back to the map</button>
+      <button type="submit" class="go">Send report</button>
+    </div>
+  </form>
+</div>
+<div class="toast" id="toast">Report sent! The campus team will take it from here ✅</div>
+
+<script>
+const STOPS = [
+  { cat:"Classrooms & Labs", icon:"📚",  color:"#7fc99a", x:425, y:85,  door:"CL",
+    ph:["Projector not working in Room 204","Second floor, Room 204","Which class or lab, and since when?"] },
+  { cat:"Canteen & Food",    icon:"🍛",  color:"#f58fb5", x:425, y:330, door:"FD",
+    ph:["No stock available recently","Tuck shop","Since when?"] },
+  { cat:"Electricity",       icon:"💡",  color:"#f2c744", x:620, y:490, door:"EL",
+    ph:["Tube light flickering in corridor","14, Lower ground","Which fixture is affected, and since when?"] },
+  { cat:"Water & Plumbing",  icon:"🚰",  color:"#6fc3e6", x:230, y:230, door:"WD",
+    ph:["Tap leaking in washroom","Hostel 13S1, ground floor","Where is the leak or blockage, and how bad is it?"] },
+  { cat:"Hostel & Housing",  icon:"🛏️", color:"#f59a85", x:240, y:485, door:"HD",
+    ph:["Broken window latch in room","Hostel 15S1, Room 12","What needs fixing, and is it affecting your safety?"] },
+  { cat:"Wi-Fi & Internet",  icon:"📶",  color:"#a994e6", x:790, y:320, door:"WF",
+    ph:["Wi-Fi keeps disconnecting","Library, reading hall","Which network, and at what times does it fail?"] },
+  { cat:"Security & Safety", icon:"🛡️", color:"#f5a95b", x:790, y:490, door:"SD",
+    ph:["Street light out near hostel gate","Road 3S5 & 3S6","What did you notice, and at what time?"] },
+  { cat:"Cleanliness",       icon:"🧹",  color:"#6fd0c4", x:610, y:340, door:"CD",
+    ph:["Overflowing dustbin near the tuck shop","At the entrance","What needs cleaning, and for how long?"] },
+];
+
+const SPEED = 300;
+const NODES = {
+  A:{x:330,y:60}, B:{x:330,y:150}, E:{x:330,y:400}, K:{x:330,y:540},
+  P1:{x:130,y:150}, WD:{x:230,y:150}, CL:{x:425,y:150}, C:{x:520,y:150}, D:{x:700,y:150},
+  I:{x:130,y:400}, EL:{x:620,y:540}, FD:{x:425,y:400}, F:{x:520,y:400}, CD:{x:610,y:400},
+  G:{x:700,y:400}, WF:{x:790,y:400}, N:{x:880,y:400},
+  R:{x:130,y:470}, J:{x:130,y:540}, HD:{x:240,y:540}, L:{x:700,y:540}, SD:{x:790,y:540}, M:{x:880,y:540},
+};
+const EDGES = [
+  ["A","B"],["B","E"],["E","K"],["P1","WD"],["WD","B"],["B","CL"],["CL","C"],["C","D"],["C","F"],["D","G"],
+  ["I","ED"],["ED","E"],["E","FD"],["FD","F"],["F","CD"],["CD","G"],["G","WF"],["WF","N"],
+  ["P1","I"],["I","R"],["R","J"],["J","HD"],["HD","K"],["K","EL"],["EL","L"],["L","SD"],["SD","M"],["G","L"],["N","M"],
+];
+const ADJ = {};
+EDGES.forEach(([a,b]) => { (ADJ[a] ??= []).push(b); (ADJ[b] ??= []).push(a); });
+function path(from, to) {
+  const d = {}, prev = {}, todo = new Set(Object.keys(NODES));
+  todo.forEach(k => d[k] = Infinity); d[from] = 0;
+  while (todo.size) {
+    let u = null; todo.forEach(k => { if (u === null || d[k] < d[u]) u = k; });
+    todo.delete(u); if (u === to) break;
+    (ADJ[u] || []).forEach(v => {
+      const w = Math.hypot(NODES[u].x-NODES[v].x, NODES[u].y-NODES[v].y);
+      if (d[u] + w < d[v]) { d[v] = d[u] + w; prev[v] = u; }
+    });
+  }
+  const out = []; for (let n = to; n; n = prev[n]) out.unshift(n); return out;
+}
+
+const NS = "http://www.w3.org/2000/svg";
+const pinsEl = document.getElementById('pins'), shuttle = document.getElementById('shuttle');
+const body = document.getElementById('shuttleBody'), overlay = document.getElementById('overlay'), bar = document.getElementById('bar');
+const IDLE = '🚌 Tap a stop to ride the shuttle';
+let here = 'N', pos = { ...NODES.N }, busy = false;
+
+function mk(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+STOPS.forEach((s, i) => {
+  const g = mk('g', { class:'pin', tabindex:0, role:'button', 'aria-label':'Report a ' + s.cat + ' issue' }, pinsEl);
+  mk('ellipse', { cx:s.x, cy:s.y+17, rx:13, ry:4, fill:'#000', opacity:.15 }, g);
+  const b = mk('g', { class:'bubble' }, g);
+  const w = s.cat.length * 7.2 + 30;
+  mk('rect', { x:s.x-w/2, y:s.y-62, width:w, height:28, rx:14, fill:'#fffaf0', stroke:'#e4d9c3', 'stroke-width':1.5 }, b);
+  mk('path', { d:`M${s.x-6} ${s.y-34} L${s.x} ${s.y-26} L${s.x+6} ${s.y-34} Z`, fill:'#fffaf0' }, b);
+  const t = mk('text', { class:'label', x:s.x, y:s.y-43, 'text-anchor':'middle' }, b);
+  t.textContent = s.cat;
+  mk('circle', { cx:s.x, cy:s.y, r:17, fill:s.color, stroke:'#fffaf0', 'stroke-width':4 }, b);
+  const ic = mk('text', { x:s.x, y:s.y+7, 'text-anchor':'middle', 'font-size':18 }, b);
+  ic.textContent = s.icon;
+  g.addEventListener('click', () => go(i, g));
+  g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(i, g); } });
+});
+
+function drive(points) {
+  return new Promise(resolve => {
+    let seg = 0;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function next() {
+      if (seg >= points.length) return resolve();
+      const from = { ...pos }, to = points[seg];
+      const dist = Math.hypot(to.x - from.x, to.y - from.y);
+      if (dist < 1) { seg++; return next(); }
+      if (to.x !== from.x) body.setAttribute('transform', to.x < from.x ? 'scale(-.6 .6)' : 'scale(.6)');
+      const dur = reduce ? 1 : dist / SPEED * 1000;
+      let t0 = null;
+      requestAnimationFrame(function step(ts) {
+        if (t0 === null) t0 = ts;
+        const k = Math.min((ts - t0) / dur, 1);
+        pos = { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k };
+        shuttle.setAttribute('transform', `translate(${pos.x} ${pos.y})`);
+        if (k < 1) requestAnimationFrame(step); else { seg++; next(); }
+      });
+    }
+    next();
+  });
+}
+
+async function go(i, el) {
+  if (busy) return;
+  busy = true;
+  document.querySelectorAll('.pin').forEach(p => p.classList.remove('target'));
+  el.classList.add('target');
+  const s = STOPS[i];
+  bar.textContent = '🚌 Heading to ' + s.cat + '…';
+  await drive(path(here, s.door).map(n => NODES[n]));
+  here = s.door;
+  bar.textContent = '📍 ' + s.cat;
+  document.getElementById('category').value = s.cat;
+  document.getElementById('title').placeholder = s.ph[0];
+  document.getElementById('location').placeholder = s.ph[1];
+  document.getElementById('description').placeholder = s.ph[2];
+  document.getElementById('formTitle').textContent = "You've arrived at " + s.cat + '!';
+  overlay.classList.add('open');
+  document.getElementById('title').focus();
+  busy = false;
+}
+
+function closeForm() {
+  overlay.classList.remove('open');
+  bar.textContent = IDLE;
+  document.querySelectorAll('.pin').forEach(p => p.classList.remove('target'));
+}
+document.getElementById('cancel').addEventListener('click', closeForm);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeForm(); });
+
+if (new URLSearchParams(location.search).get('sent')) {
+  const t = document.getElementById('toast');
+  t.style.display = 'block';
+  setTimeout(() => { t.style.display = 'none'; history.replaceState(null, '', '/'); }, 4000);
+}
+</script>
+</body>
+</html>

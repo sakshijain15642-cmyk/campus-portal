@@ -1,5 +1,6 @@
 import os
-from flask import Flask, request, render_template, redirect, url_for, flash
+import uuid
+from flask import Flask, request, render_template, redirect, url_for
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.utils import secure_filename
 
@@ -34,7 +35,13 @@ with app.app_context():
 def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
+# ---------- Student side (fun map) ----------
 @app.route('/')
+def student_home():
+    return render_template('student.html')
+
+# ---------- Admin side (the previous interface, unchanged) ----------
+@app.route('/admin')
 def home():
     tickets = Ticket.query.order_by(Ticket.id.desc()).all()
     return render_template('admin.html', tickets=tickets)
@@ -45,10 +52,10 @@ def submit():
         file = request.files.get('image')
 
         filename = None
-        if file and file.filename != '':
-            filename = secure_filename(file.filename)
-            save_path = os.path.join(app.config['UPLOAD_FOLDER'], filename)
-            file.save(save_path)
+        if file and file.filename != '' and allowed_file(file.filename):
+            # unique prefix so two students uploading "photo.jpg" don't overwrite each other
+            filename = uuid.uuid4().hex[:8] + '_' + secure_filename(file.filename)
+            file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
 
         new_ticket = Ticket(
             title=request.form['title'],
@@ -59,6 +66,10 @@ def submit():
         )
         db.session.add(new_ticket)
         db.session.commit()
+
+        # Students come back to the map; admins go back to the dashboard
+        if request.form.get('source') == 'student':
+            return redirect(url_for('student_home', sent=1))
         return redirect(url_for('home'))
     return render_template('submit.html')
 
